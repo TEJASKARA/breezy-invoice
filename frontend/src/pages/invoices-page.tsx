@@ -141,6 +141,8 @@ export function CustomersPage() {
   return <InvoicesPage view="customers" />
 }
 
+const NEW_CUSTOMER = "__new_customer__"
+
 export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "customers" | "quotations" } = {}) {
   const customersOnly = view === "customers"
   /** Quotations use the same form, register and sharing as invoices. */
@@ -1081,6 +1083,13 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
     }
   }
 
+  const openNewCustomer = () => {
+    setManualCustomer(emptyManualCustomer())
+    setManualCustomerError("")
+    setShowManualCustomer(true)
+    window.setTimeout(() => document.getElementById("manual-customer-name")?.focus(), 0)
+  }
+
   const updateManualCustomer = (field: keyof ManualCustomer, value: string) => {
     setManualCustomer((customer) => ({ ...customer, [field]: value }))
     setManualCustomerError("")
@@ -1139,11 +1148,66 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
       setManualCustomer(emptyManualCustomer())
       setManualCustomerError("")
       setShowManualCustomer(false)
+      if (!customersOnly) { setCompanyName(customer.companyName); setDraftFormError("") }
       showNotice(`${customer.companyName} was added to the selected entity's customer list.`)
     } catch (error) {
       setManualCustomerError(customerErrorMessage(error, "The customer could not be saved."))
     }
   }
+
+  const manualCustomerForm = () => (
+            <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
+              <div>
+                <h3 className="font-medium">Add customer manually</h3>
+                <p className="text-sm text-muted-foreground">Saved to {companies.find((company) => company.id === customerEntityId)?.companyName || "this entity"}'s customer list, so it appears in Customers, invoices and quotations.</p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="manual-customer-name">Company / customer name</Label>
+                  <Input id="manual-customer-name" value={manualCustomer.companyName} onChange={(event) => updateManualCustomer("companyName", event.target.value)} placeholder="ABC Private Limited or Ravi Kumar" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="manual-customer-gstin">GSTIN (optional)</Label>
+                  <div className="flex gap-2">
+                    <Input id="manual-customer-gstin" value={manualCustomer.gstin} onChange={(event) => updateManualCustomer("gstin", event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} maxLength={15} placeholder="36ABCDE1234F1Z5" className="font-mono uppercase" />
+                    <Button type="button" variant="outline" disabled={manualCustomerVerifying || manualCustomer.gstin.length !== 15} onClick={() => void verifyManualCustomerGstin()}>
+                      {manualCustomerVerifying ? <LoaderCircle className="animate-spin" /> : "Verify"}
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="manual-customer-pan">PAN (optional)</Label>
+                  <Input id="manual-customer-pan" value={manualCustomer.pan} onChange={(event) => updateManualCustomer("pan", event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} maxLength={10} placeholder="ABCDE1234F" className="font-mono uppercase" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="manual-customer-hsn">Default HSN/SAC (optional)</Label>
+                  <Input id="manual-customer-hsn" value={manualCustomer.hsnSac} onChange={(event) => updateManualCustomer("hsnSac", event.target.value.replace(/\D/g, ""))} inputMode="numeric" maxLength={8} placeholder="998222" />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="manual-customer-billing-address">Billing address{manualCustomer.gstin ? "" : " (optional)"}</Label>
+                  <Input id="manual-customer-billing-address" value={manualCustomer.billingAddress} onChange={(event) => updateManualCustomer("billingAddress", event.target.value)} placeholder="Billing address shown on the invoice" />
+                </div>
+                <div className="space-y-2 md:col-span-2 lg:col-span-3">
+                  <Label htmlFor="manual-customer-premises-address">Premises address (optional)</Label>
+                  <Input id="manual-customer-premises-address" value={manualCustomer.premisesAddress} onChange={(event) => updateManualCustomer("premisesAddress", event.target.value)} placeholder="Registered or principal place of business" />
+                </div>
+              </div>
+              {manualCustomerError && <p role="alert" className="text-sm font-medium text-destructive">{manualCustomerError}</p>}
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowManualCustomer(false)
+                    setManualCustomer(emptyManualCustomer())
+                    setManualCustomerError("")
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button onClick={() => void saveManualCustomer()}>{customersOnly ? "Save customer" : "Save and select"}</Button>
+              </div>
+            </div>
+  )
 
   return (
     <div className="space-y-7">
@@ -1188,9 +1252,9 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
           <Button
             size="lg"
             className="h-14 w-full max-w-xl gap-3 rounded-xl px-6 text-base font-semibold shadow-md ring-4 ring-primary/10 hover:shadow-lg"
-            disabled={!workingEntity || !individualCustomers.length}
+            disabled={!workingEntity}
             aria-expanded={showForm}
-            onClick={() => { if (isQuotation && !showForm && !paymentDetails) setPaymentDetails(templatePaymentDetails(workingEntity?.id)); setShowForm((value) => !value) }}
+            onClick={() => { if (isQuotation && !showForm && !paymentDetails) setPaymentDetails(templatePaymentDetails(workingEntity?.id)); if (!showForm && !individualCustomers.length) openNewCustomer(); setShowForm((value) => !value) }}
           >
             <Plus className="size-5" />New {docWord}
           </Button>
@@ -1205,7 +1269,7 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
 
       {notice && <p role={noticeIsError ? "alert" : "status"} className={noticeIsError ? "rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm font-medium text-destructive" : "rounded-lg bg-muted p-3 text-sm text-muted-foreground"}>{notice}</p>}
       {!companies.length && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Create at least one managed Entity. The selected entity will be the invoice issuer.</p>}
-      {!customersOnly && !individualCustomers.length && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Add customers for this entity on the <a className="underline" href={appPath("/customers")}>Customers page</a> before creating {isQuotation ? "a quotation" : "an invoice"}.</p>}
+      {!customersOnly && !individualCustomers.length && !showForm ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No customers saved for this entity yet. Click New {docWord} and add the customer there, or add several on the <a className="underline" href={appPath("/customers")}>Customers page</a>.</p> : null}
 
       {!customersOnly && showForm && canManage && (
         <Card>
@@ -1220,15 +1284,18 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
               </div>
               <div className="space-y-2">
                 <Label htmlFor="invoice-company">Client company</Label>
-                <select id="invoice-company" value={companyName} onChange={(event) => { setCompanyName(event.target.value); setDraftFormError("") }} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
+                <select id="invoice-company" value={companyName} onChange={(event) => { if (event.target.value === NEW_CUSTOMER) { openNewCustomer(); return } setCompanyName(event.target.value); setDraftFormError("") }} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
                   <option value="">Select company</option>
                   {individualCustomers.map((customer) => <option key={customer.id}>{customer.companyName}</option>)}
+                  {canManage && customerEntityId ? <option value={NEW_CUSTOMER}>+ Add new customer…</option> : null}
                 </select>
-                {entityName && !individualCustomers.length && <p className="text-xs text-destructive">This entity has no saved invoice customers yet.</p>}
+                {canManage && customerEntityId && !showManualCustomer ? <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={openNewCustomer}><Plus className="size-3" />Add new customer</button> : null}
+                {entityName && !individualCustomers.length && !showManualCustomer && <p className="text-xs text-destructive">This entity has no saved customers yet. Add one above.</p>}
               </div>
               <div className="space-y-2"><Label htmlFor="invoice-date">{docLabel} date</Label><Input id="invoice-date" type="date" value={date} onChange={(event) => { setDate(event.target.value); setDraftFormError("") }} /></div>
               {isQuotation ? <div className="space-y-2"><Label htmlFor="quotation-valid-until">Valid until</Label><Input id="quotation-valid-until" type="date" min={date} value={validUntil} onChange={(event) => { setValidUntil(event.target.value); setDraftFormError("") }} /></div> : null}
             </div>
+            {canManage && showManualCustomer && customerEntityId ? manualCustomerForm() : null}
 
             <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
               <label className="flex items-start gap-2 text-sm">
@@ -1360,59 +1427,7 @@ export function InvoicesPage({ view = "invoices" }: { view?: "invoices" | "custo
             </Button> : null}
             {canManage ? <Button variant="outline" disabled={!customerEntityId} onClick={() => customerFileInput.current?.click()}><Upload />Import customers for entity</Button> : null}
           </div>
-          {canManage && showManualCustomer && customerEntityId && (
-            <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
-              <div>
-                <h3 className="font-medium">Add customer manually</h3>
-                <p className="text-sm text-muted-foreground">This customer will only be available for invoices created by the selected entity.</p>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="manual-customer-name">Company / customer name</Label>
-                  <Input id="manual-customer-name" value={manualCustomer.companyName} onChange={(event) => updateManualCustomer("companyName", event.target.value)} placeholder="ABC Private Limited or Ravi Kumar" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="manual-customer-gstin">GSTIN (optional)</Label>
-                  <div className="flex gap-2">
-                    <Input id="manual-customer-gstin" value={manualCustomer.gstin} onChange={(event) => updateManualCustomer("gstin", event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} maxLength={15} placeholder="36ABCDE1234F1Z5" className="font-mono uppercase" />
-                    <Button type="button" variant="outline" disabled={manualCustomerVerifying || manualCustomer.gstin.length !== 15} onClick={() => void verifyManualCustomerGstin()}>
-                      {manualCustomerVerifying ? <LoaderCircle className="animate-spin" /> : "Verify"}
-                    </Button>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="manual-customer-pan">PAN (optional)</Label>
-                  <Input id="manual-customer-pan" value={manualCustomer.pan} onChange={(event) => updateManualCustomer("pan", event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} maxLength={10} placeholder="ABCDE1234F" className="font-mono uppercase" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="manual-customer-hsn">Default HSN/SAC (optional)</Label>
-                  <Input id="manual-customer-hsn" value={manualCustomer.hsnSac} onChange={(event) => updateManualCustomer("hsnSac", event.target.value.replace(/\D/g, ""))} inputMode="numeric" maxLength={8} placeholder="998222" />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="manual-customer-billing-address">Billing address{manualCustomer.gstin ? "" : " (optional)"}</Label>
-                  <Input id="manual-customer-billing-address" value={manualCustomer.billingAddress} onChange={(event) => updateManualCustomer("billingAddress", event.target.value)} placeholder="Billing address shown on the invoice" />
-                </div>
-                <div className="space-y-2 md:col-span-2 lg:col-span-3">
-                  <Label htmlFor="manual-customer-premises-address">Premises address (optional)</Label>
-                  <Input id="manual-customer-premises-address" value={manualCustomer.premisesAddress} onChange={(event) => updateManualCustomer("premisesAddress", event.target.value)} placeholder="Registered or principal place of business" />
-                </div>
-              </div>
-              {manualCustomerError && <p role="alert" className="text-sm font-medium text-destructive">{manualCustomerError}</p>}
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setShowManualCustomer(false)
-                    setManualCustomer(emptyManualCustomer())
-                    setManualCustomerError("")
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={saveManualCustomer}>Save customer</Button>
-              </div>
-            </div>
-          )}
+          {canManage && showManualCustomer && customerEntityId ? manualCustomerForm() : null}
           {customerEntityId && <p className="text-sm text-muted-foreground">{visibleCustomers.length} customer{visibleCustomers.length === 1 ? "" : "s"} saved for {companies.find((company) => company.id === customerEntityId)?.companyName}.</p>}
           <Table>
             <TableHeader><TableRow><TableHead>Company / customer name</TableHead><TableHead>GSTIN</TableHead><TableHead className="hidden md:table-cell">PAN</TableHead><TableHead className="hidden lg:table-cell">Billing address</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
