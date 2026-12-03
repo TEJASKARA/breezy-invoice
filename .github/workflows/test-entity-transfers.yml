@@ -72,3 +72,11 @@ jobs:
         run: |
           createdb chanax_ca_partner_tests
           psql -d chanax_ca_partner_tests -v ON_ERROR_STOP=1 -f supabase/tests/ca_partner_fixture.sql -f supabase/tests/ca_partners.sql
+      - name: Test the sales portal (reps, clients, commission)
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: test-only
+        run: |
+          createdb chanax_sales_portal_tests
+          psql -d chanax_sales_portal_tests -v ON_ERROR_STOP=1 -f supabase/tests/sales_portal.sql

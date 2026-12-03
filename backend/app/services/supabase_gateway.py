@@ -1095,6 +1095,164 @@ class SupabaseGateway:
                 detail or "Supabase could not send the invitation email."
             )
 
+    # --- Sales portal -----------------------------------------------------
+
+    async def create_auth_user(
+        self, *, phone: str, email: str | None, full_name: str
+    ) -> dict[str, Any]:
+        """Create a login for someone a sales rep or admin signs up.
+
+        The phone (digits with country code) is confirmed so the owner can sign
+        in with an SMS code. An email is stored unconfirmed: the person
+        confirms it themselves the first time they use it to sign in.
+        """
+        body: dict[str, Any] = {
+            "phone": phone,
+            "phone_confirm": True,
+            "user_metadata": {"full_name": full_name, "phone": f"+{phone}"},
+        }
+        if email:
+            body["email"] = email
+            body["email_confirm"] = False
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                f"{self.settings.supabase_url.rstrip('/')}/auth/v1/admin/users",
+                json=body,
+                headers=self._service_headers(),
+            )
+        if response.is_error:
+            detail = ""
+            try:
+                payload = response.json()
+                detail = str(
+                    payload.get("msg")
+                    or payload.get("message")
+                    or payload.get("error_description")
+                    or ""
+                )
+            except (ValueError, AttributeError):
+                pass
+            raise SupabaseGatewayError(
+                detail or "The ChanaX login could not be created."
+            )
+        user = response.json()
+        if not isinstance(user, dict) or not user.get("id"):
+            raise SupabaseGatewayError("Supabase returned an invalid new user.")
+        return user
+
+    async def find_account(
+        self, phone: str | None, email: str | None
+    ) -> dict[str, Any] | None:
+        result = await self.service_rpc(
+            "chanax_find_account", {"target_phone": phone, "target_email": email}
+        )
+        return result if isinstance(result, dict) else None
+
+    async def sales_rep_profile(self, user_id: str) -> dict[str, Any] | None:
+        result = await self.service_rpc(
+            "chanax_sales_rep_profile", {"target_user_id": user_id}
+        )
+        return result if isinstance(result, dict) else None
+
+    async def admin_save_sales_rep(
+        self,
+        *,
+        user_id: str,
+        full_name: str,
+        commission_percent: float,
+        active: bool,
+        actor_user_id: str,
+    ) -> dict[str, Any]:
+        result = await self.service_rpc(
+            "chanax_admin_save_sales_rep",
+            {
+                "target_user_id": user_id,
+                "target_full_name": full_name,
+                "target_commission_percent": commission_percent,
+                "target_active": active,
+                "target_actor_user_id": actor_user_id,
+            },
+        )
+        if not isinstance(result, dict):
+            raise SupabaseGatewayError("Supabase returned an invalid sales rep.")
+        return result
+
+    async def admin_record_sales_payout(
+        self,
+        *,
+        rep_id: str,
+        amount_paise: int,
+        note: str,
+        paid_on: str | None,
+        actor_user_id: str,
+    ) -> dict[str, Any]:
+        result = await self.service_rpc(
+            "chanax_admin_record_sales_payout",
+            {
+                "target_rep_id": rep_id,
+                "target_amount_paise": amount_paise,
+                "target_note": note,
+                "target_paid_on": paid_on,
+                "target_actor_user_id": actor_user_id,
+            },
+        )
+        if not isinstance(result, dict):
+            raise SupabaseGatewayError("Supabase returned an invalid payout.")
+        return result
+
+    async def admin_sales_report(self) -> list[dict[str, Any]]:
+        result = await self.service_rpc("chanax_admin_sales_report", {})
+        if not isinstance(result, list):
+            raise SupabaseGatewayError("Supabase returned an invalid sales report.")
+        return [item for item in result if isinstance(item, dict)]
+
+    async def sales_link_client(self, rep_id: str, workspace_id: str) -> None:
+        await self.service_rpc(
+            "chanax_sales_link_client",
+            {"target_rep_id": rep_id, "target_workspace_id": workspace_id},
+        )
+
+    async def sales_clients(self, rep_id: str | None) -> list[dict[str, Any]]:
+        result = await self.service_rpc(
+            "chanax_sales_clients", {"target_rep_id": rep_id}
+        )
+        if not isinstance(result, list):
+            raise SupabaseGatewayError("Supabase returned an invalid client list.")
+        return [item for item in result if isinstance(item, dict)]
+
+    async def sales_client_detail(
+        self, rep_id: str, workspace_id: str
+    ) -> dict[str, Any]:
+        result = await self.service_rpc(
+            "chanax_sales_client_detail",
+            {"target_rep_id": rep_id, "target_workspace_id": workspace_id},
+        )
+        if not isinstance(result, dict):
+            raise SupabaseGatewayError("Supabase returned an invalid client.")
+        return result
+
+    async def sales_invite_user(
+        self, *, rep_id: str, workspace_id: str, email: str, role: str
+    ) -> dict[str, Any]:
+        result = await self.service_rpc(
+            "chanax_sales_invite_user",
+            {
+                "target_rep_id": rep_id,
+                "target_workspace_id": workspace_id,
+                "target_email": email,
+                "target_role": role,
+            },
+        )
+        if not isinstance(result, dict):
+            raise SupabaseGatewayError("Supabase returned an invalid invitation.")
+        return result
+
+    async def sales_revoke_invitation(self, workspace_id: str, email: str) -> None:
+        await self.service_rpc(
+            "chanax_sales_revoke_invitation",
+            {"target_workspace_id": workspace_id, "target_email": email},
+        )
+
     async def cached_gstin(self, gstin: str) -> dict[str, Any] | None:
         rows = await self._get(
             "breezy_gstin_cache",

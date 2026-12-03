@@ -1,6 +1,7 @@
 import {
   Stamp,
   AlertTriangle,
+  Briefcase,
   Building2,
   Boxes,
   CalendarCheck2,
@@ -64,6 +65,7 @@ import { type Theme, useTheme } from "@/lib/theme"
 import { useWorkspaceAccess } from "@/lib/workspace-access"
 import type { WorkspacePermission } from "@/lib/workspace-access-service"
 import { loadPlatformAdminAccess } from "@/lib/platform-admin-api"
+import { loadSalesMe } from "@/lib/sales-api"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { EntitySelectionProvider, useEntitySelection } from "@/lib/entity-selection"
 
@@ -141,6 +143,7 @@ function WorkspaceShell() {
   const [signupSurveyPending, setSignupSurveyPending] = useState(true)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
+  const [isSalesRep, setIsSalesRep] = useState(false)
   const { setup, companies, invoices, proformas, payslips, syncError } = useMvpStore()
   const { selectedEntity, selectedEntityId, selectEntity, managerMode, openEntityManager, closeEntityManager, entityCreated } = useEntitySelection()
   const fullName = String(user?.user_metadata.full_name || user?.user_metadata.name || user?.email?.split("@")[0] || "User")
@@ -167,6 +170,9 @@ function WorkspaceShell() {
     void loadPlatformAdminAccess()
       .then((allowed) => { if (active) setIsPlatformAdmin(allowed) })
       .catch(() => { if (active) setIsPlatformAdmin(false) })
+    void loadSalesMe()
+      .then((me) => { if (active) setIsSalesRep(me.is_sales_rep && me.active) })
+      .catch(() => { if (active) setIsSalesRep(false) })
     return () => { active = false }
   }, [user])
 
@@ -351,6 +357,10 @@ function WorkspaceShell() {
                 {userProfile?.account_type === "ca" ? <DropdownMenuItem onClick={() => navigate("/ca")}>
                   <Building2 />
                   CA workspace hub
+                </DropdownMenuItem> : null}
+                {isSalesRep ? <DropdownMenuItem onClick={() => navigate("/sales")}>
+                  <Briefcase />
+                  Sales portal
                 </DropdownMenuItem> : null}
                 {isPlatformAdmin ? <DropdownMenuItem onClick={() => navigate("/platform-admin")}>
                   <ShieldCheck />

@@ -9,6 +9,7 @@ import { AnonymousVisitorTracker } from "@/components/anonymous-visitor-tracker"
 import { LandingPage } from "@/pages/landing-page"
 import { LoginPage } from "@/pages/login-page"
 import { MvpStoreProvider, useMvpStore } from "@/lib/mvp-store"
+import { loadSalesMe } from "@/lib/sales-api"
 import { supabase } from "@/lib/supabase"
 import { WorkspaceAccessProvider, useWorkspaceAccess } from "@/lib/workspace-access"
 import type { WorkspacePermission } from "@/lib/workspace-access-service"
@@ -27,6 +28,7 @@ const TallyExportPage = lazy(() => import("@/pages/tally-export-page").then((mod
 const WorkspaceSettingsPage = lazy(() => import("@/pages/workspace-settings-page").then((module) => ({ default: module.WorkspaceSettingsPage })))
 const PricingPage = lazy(() => import("@/pages/pricing-page").then((module) => ({ default: module.PricingPage })))
 const PlatformAdminPage = lazy(() => import("@/pages/platform-admin-page").then((module) => ({ default: module.PlatformAdminPage })))
+const SalesPortalPage = lazy(() => import("@/pages/sales-portal-page").then((module) => ({ default: module.SalesPortalPage })))
 const CaPortalPage = lazy(() => import("@/pages/ca-portal-page").then((module) => ({ default: module.CaPortalPage })))
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((module) => ({ default: module.ProfilePage })))
 const SharedDocumentPage = lazy(() => import("@/pages/shared-document-page").then((module) => ({ default: module.SharedDocumentPage })))
@@ -49,6 +51,20 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (session === undefined) return <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">Loading ChanaX…</div>
   return session ? <>{children}</> : <Navigate to="/login" replace />
 }
+/** Accounts without a business setup go to onboarding, except sales reps,
+ * whose login is for the Sales portal. */
+function SetupRedirect() {
+  const [target, setTarget] = useState<"/setup" | "/sales" | null>(null)
+  useEffect(() => {
+    let active = true
+    void loadSalesMe()
+      .then((me) => { if (active) setTarget(me.is_sales_rep && me.active ? "/sales" : "/setup") })
+      .catch(() => { if (active) setTarget("/setup") })
+    return () => { active = false }
+  }, [])
+  if (!target) return <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">Loading your workspace…</div>
+  return <Navigate to={target} replace />
+}
 function SetupGate({ children }: { children: React.ReactNode }) {
   const { setup, loading, syncError } = useMvpStore()
   const { workspace, userProfile, loading: accessLoading } = useWorkspaceAccess()
@@ -57,7 +73,7 @@ function SetupGate({ children }: { children: React.ReactNode }) {
     window.location.assign("/login")
   }
   if (loading || accessLoading) return <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">Loading your workspace…</div>
-  if (userProfile?.account_type === "unselected") return <Navigate to="/setup" replace />
+  if (userProfile?.account_type === "unselected") return <SetupRedirect />
   if (userProfile?.account_type === "ca" && !workspace) return <Navigate to="/ca" replace />
   if (!setup && syncError) {
     return (
@@ -73,7 +89,7 @@ function SetupGate({ children }: { children: React.ReactNode }) {
       </main>
     )
   }
-  return setup ? <>{children}</> : <Navigate to="/setup" replace />
+  return setup ? <>{children}</> : <SetupRedirect />
 }
 function PermissionGate({ permission, children }: { permission: WorkspacePermission; children: React.ReactNode }) {
   const { loading, can } = useWorkspaceAccess()
@@ -101,6 +117,7 @@ function App() {
         <Route path="/ca-invite" element={<CaInvitationPage />} />
         <Route path="/setup" element={<Protected><PostSignupPhoneGate><OnboardingPage /></PostSignupPhoneGate></Protected>} />
         <Route path="/ca" element={<Protected><CaPortalPage /></Protected>} />
+        <Route path="/sales" element={<Protected><SalesPortalPage /></Protected>} />
         <Route path="/profile" element={<Protected><ProfilePage /></Protected>} />
         <Route element={<Protected><SetupGate><PostSignupPhoneGate><AppShell /></PostSignupPhoneGate></SetupGate></Protected>}>
           <Route path="/workspace" element={<DashboardPage />} />

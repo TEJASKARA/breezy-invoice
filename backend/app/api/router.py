@@ -10,6 +10,7 @@ from app.api.routes import (
     expense_bills,
     gst,
     maintenance,
+    sales,
     team,
 )
 
@@ -27,6 +28,10 @@ api_router.include_router(
 )
 api_router.include_router(billing.router, prefix="/billing", tags=["Billing"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Platform admin"])
+api_router.include_router(
+    sales.admin_router, prefix="/admin/sales", tags=["Platform admin"]
+)
+api_router.include_router(sales.router, prefix="/sales", tags=["Sales portal"])
 api_router.include_router(
     maintenance.router, prefix="/maintenance", tags=["Maintenance"]
 )
